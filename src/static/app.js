@@ -2,7 +2,88 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitiesList = document.getElementById("activities-list");
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
+  const signupContainer = document.getElementById("signup-container");
   const messageDiv = document.getElementById("message");
+  const adminButton = document.getElementById("admin-button");
+  const adminButtonLabel = document.getElementById("admin-button-label");
+  const loginModal = document.getElementById("login-modal");
+  const loginForm = document.getElementById("login-form");
+  const loginMessage = document.getElementById("login-message");
+  const closeLogin = document.getElementById("close-login");
+
+  let teacherCredentials = null;
+
+  function teacherHeaders() {
+    if (!teacherCredentials) {
+      return {};
+    }
+    return {
+      "X-Teacher-Username": teacherCredentials.username,
+      "X-Teacher-Password": teacherCredentials.password,
+    };
+  }
+
+  function setAdminState(isAdmin, username = "") {
+    signupContainer.classList.toggle("hidden", !isAdmin);
+    adminButtonLabel.textContent = isAdmin ? `Logout (${username})` : "Teacher Login";
+  }
+
+  adminButton.addEventListener("click", () => {
+    if (teacherCredentials) {
+      teacherCredentials = null;
+      setAdminState(false);
+      fetchActivities();
+      messageDiv.textContent = "Logged out";
+      messageDiv.className = "info";
+      messageDiv.classList.remove("hidden");
+      setTimeout(() => messageDiv.classList.add("hidden"), 5000);
+      return;
+    }
+    loginModal.classList.remove("hidden");
+  });
+
+  closeLogin.addEventListener("click", () => {
+    loginModal.classList.add("hidden");
+  });
+
+  loginModal.addEventListener("click", (event) => {
+    if (event.target === loginModal) {
+      loginModal.classList.add("hidden");
+    }
+  });
+
+  loginForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("password").value;
+
+    try {
+      const response = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      const result = await response.json();
+
+      if (!response.ok) {
+        loginMessage.textContent = result.detail || "Login failed";
+        loginMessage.className = "message error";
+        loginMessage.classList.remove("hidden");
+        return;
+      }
+
+      teacherCredentials = { username, password };
+      setAdminState(true, username);
+      loginForm.reset();
+      loginModal.classList.add("hidden");
+      fetchActivities();
+    } catch (error) {
+      loginMessage.textContent = "Unable to reach the server";
+      loginMessage.className = "message error";
+      loginMessage.classList.remove("hidden");
+      console.error("Login failed:", error);
+    }
+  });
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -12,6 +93,8 @@ document.addEventListener("DOMContentLoaded", () => {
 
       // Clear loading message
       activitiesList.innerHTML = "";
+      activitySelect.innerHTML =
+        '<option value="">-- Select an activity --</option>';
 
       // Populate activities list
       Object.entries(activities).forEach(([name, details]) => {
@@ -22,15 +105,19 @@ document.addEventListener("DOMContentLoaded", () => {
           details.max_participants - details.participants.length;
 
         // Create participants HTML with delete icons instead of bullet points
+        const deleteButtonHTML = (email) =>
+          teacherCredentials
+            ? `<button class="delete-btn" data-activity="${name}" data-email="${email}" aria-label="Unregister ${email}">X</button>`
+            : "";
+
         const participantsHTML =
           details.participants.length > 0
             ? `<div class="participants-section">
               <h5>Participants:</h5>
               <ul class="participants-list">
                 ${details.participants
-                  .map(
-                    (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                  .map((email) =>
+                    `<li><span class="participant-email">${email}</span>${deleteButtonHTML(email)}</li>`
                   )
                   .join("")}
               </ul>
@@ -80,6 +167,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/unregister?email=${encodeURIComponent(email)}`,
         {
           method: "DELETE",
+          headers: teacherHeaders(),
         }
       );
 
@@ -124,6 +212,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/signup?email=${encodeURIComponent(email)}`,
         {
           method: "POST",
+          headers: teacherHeaders(),
         }
       );
 

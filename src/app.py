@@ -5,9 +5,11 @@ A super simple FastAPI application that allows students to view and sign up
 for extracurricular activities at Mergington High School.
 """
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import RedirectResponse
+from pydantic import BaseModel
+import json
 import os
 from pathlib import Path
 
@@ -18,6 +20,35 @@ app = FastAPI(title="Mergington High School API",
 current_dir = Path(__file__).parent
 app.mount("/static", StaticFiles(directory=os.path.join(Path(__file__).parent,
           "static")), name="static")
+
+teachers_path = Path(__file__).parent / "teachers.json"
+with teachers_path.open(encoding="utf-8") as teachers_file:
+    teachers = json.load(teachers_file)["teachers"]
+
+
+class TeacherCredentials(BaseModel):
+    username: str
+    password: str
+
+
+def authenticate_teacher(username: str | None, password: str | None) -> bool:
+    return (
+        username is not None
+        and password is not None
+        and username in teachers
+        and teachers[username] == password
+    )
+
+
+def require_teacher(
+    x_teacher_username: str | None = Header(default=None),
+    x_teacher_password: str | None = Header(default=None),
+) -> None:
+    if not authenticate_teacher(x_teacher_username, x_teacher_password):
+        raise HTTPException(
+            status_code=401,
+            detail="Teacher login required",
+        )
 
 # In-memory activity database
 activities = {
@@ -88,9 +119,26 @@ def get_activities():
     return activities
 
 
+@app.post("/login")
+def login(credentials: TeacherCredentials):
+    if not authenticate_teacher(credentials.username, credentials.password):
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid username or password",
+        )
+    return {"message": "Logged in", "username": credentials.username}
+
+
 @app.post("/activities/{activity_name}/signup")
-def signup_for_activity(activity_name: str, email: str):
+def signup_for_activity(
+    activity_name: str,
+    email: str,
+    x_teacher_username: str | None = Header(default=None),
+    x_teacher_password: str | None = Header(default=None),
+):
     """Sign up a student for an activity"""
+    require_teacher(x_teacher_username, x_teacher_password)
+
     # Validate activity exists
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")
@@ -111,8 +159,15 @@ def signup_for_activity(activity_name: str, email: str):
 
 
 @app.delete("/activities/{activity_name}/unregister")
-def unregister_from_activity(activity_name: str, email: str):
+def unregister_from_activity(
+    activity_name: str,
+    email: str,
+    x_teacher_username: str | None = Header(default=None),
+    x_teacher_password: str | None = Header(default=None),
+):
     """Unregister a student from an activity"""
+    require_teacher(x_teacher_username, x_teacher_password)
+
     # Validate activity exists
     if activity_name not in activities:
         raise HTTPException(status_code=404, detail="Activity not found")
